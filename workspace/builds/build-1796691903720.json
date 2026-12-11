@@ -1,0 +1,10 @@
+{
+  "id": "build-1796691903720",
+  "suite": "Ylmf_OS_3.0",
+  "engine": "glx-boot-engine",
+  "srcIso": "/home/adam/iso-images/lubuntu-26.10-desktop-amd64.iso",
+  "outIso": "/home/adam/Workspace-Soberano/microware-studio/workspace/storage/out/microware-full-test.iso",
+  "label": "MICROWARE_GLX",
+  "exitCode": 32,
+  "timestamp": "2026-12-08T01:07:04.063Z"
+}

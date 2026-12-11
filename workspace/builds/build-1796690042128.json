@@ -1,0 +1,10 @@
+{
+  "id": "build-1796690042128",
+  "suite": "GLX Microware & Decodium System",
+  "engine": "glx-boot-engine",
+  "srcIso": "/home/adam/iso-images/lubuntu-26.10-desktop-amd64.iso",
+  "outIso": "/home/adam/Workspace-Soberano/microware-studio/workspace/out/out/glx-microware-decodium.iso",
+  "label": "GLX_MICROWARE_DECODIUM",
+  "exitCode": 1,
+  "timestamp": "2026-12-08T00:34:02.128Z"
+}

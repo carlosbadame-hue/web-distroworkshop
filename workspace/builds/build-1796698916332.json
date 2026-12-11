@@ -1,0 +1,10 @@
+{
+  "id": "build-1796698916332",
+  "suite": "Ubuntu",
+  "engine": "glx-boot-engine",
+  "srcIso": "/home/adam/iso-images/lubuntu-26.10-desktop-amd64.iso",
+  "outIso": "/home/adam/Workspace-Soberano/microware-studio/workspace/storage/out/Imperial_OS.iso",
+  "label": "MICROWARE_STUDIO",
+  "exitCode": 0,
+  "timestamp": "2026-12-08T03:03:53.609Z"
+}

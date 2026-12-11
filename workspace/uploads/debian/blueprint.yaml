@@ -1,0 +1,18 @@
+blueprint_id: 1796824852159-0mbh2t
+prompt: "Preset: gelinux-booting. OpenDreamlinux es un sistema operativo de escritorio construido sobre lubuntu-26.10-desktop-amd64, optimizado para desarrolladores, creadores y estaciones de trabajo que priorizan la soberanía tecnológica, el rendimiento local y la personalización estética.
+
+    Arquitectura soberana y local-first: Diseñado para compilar, empaquetar y generar imágenes ISO localmente desde el primer momento, eliminando ataduras con plataformas en la nube o dependencias forzadas de repositorios externos.
+
+    Entorno de desarrollo listo para producción: Integración nativa con herramientas modernas de compilación y automatización (Node.js, Vite, React, TypeScript, Rust, Tauri y servicios locales persistentes con systemd), ideal para construir aplicaciones web y de escritorio de forma autónoma.
+
+    Identidad visual Amethyst Division: Interfaz cuidada con una paleta distintiva en tonos Cyan, Indigo y Amethyst, arranque personalizado (GRUB y Splash) y soporte multilingüe integrado desde el sistema base."
+arch: x86_64
+base_distro: nixos
+nvidia: true
+desktop: xfce
+platforms:
+  - android
+  - solaris
+  - bsd
+status: ready
+generated: 2026-12-09T14:01:30.857Z

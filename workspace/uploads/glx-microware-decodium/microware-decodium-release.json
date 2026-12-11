@@ -1,0 +1,8 @@
+{
+"suite": "GLX Microware & Decodium System",
+"codename": "Amethyst",
+"palette": ["Cyan", "Indigo", "Amethyst"],
+"bootEngine": "glx-boot-engine",
+"defaultLang": "en",
+"supportedLangs": ["en", "es", "pt", "it", "fr", "de"]
+}
