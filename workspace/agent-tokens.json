@@ -1,0 +1,18 @@
+[
+  {
+    "id": "tok_4fac9b0d5832",
+    "label": "admb-agent",
+    "tokenHash": "32198fa9dcf24a6b90433911ddf1256fa5d91632eb1c790f991782cb2e032a67",
+    "createdAt": "2026-12-12T00:53:46.017Z",
+    "lastUsedAt": null,
+    "revokedAt": null
+  },
+  {
+    "id": "tok_d17814dcc7e1",
+    "label": "admb-agent",
+    "tokenHash": "776a0b871e515888c3addbd61883cf5c053f3a59fb58216f3196fddf18d336b9",
+    "createdAt": "2026-12-12T00:55:29.807Z",
+    "lastUsedAt": "2026-12-12T01:01:09.965Z",
+    "revokedAt": null
+  }
+]

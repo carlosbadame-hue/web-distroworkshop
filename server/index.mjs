@@ -1,4 +1,5 @@
 import http from 'node:http';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
@@ -13,6 +14,47 @@ const WORKSPACE_DIR = path.join(APP_DIR, 'workspace');
 const UPLOADS_DIR = path.join(WORKSPACE_DIR, 'uploads');
 const PLIES_DIR = path.join(WORKSPACE_DIR, 'plies');
 const BUILDS_DIR = path.join(WORKSPACE_DIR, 'builds');
+const AGENT_TOKENS_FILE = path.join(WORKSPACE_DIR, 'agent-tokens.json');
+const AGENT_QUEUE_FILE = path.join(WORKSPACE_DIR, 'agent-queue.json');
+
+function sha256Hex(raw) {
+  return crypto.createHash('sha256').update(String(raw)).digest('hex');
+}
+
+function loadJsonArray(filePath) {
+  try {
+    if (!fs.existsSync(filePath)) return [];
+    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8') || '[]');
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveJsonArray(filePath, data) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf8');
+}
+
+function requireAgentAuth(req, res) {
+  const authHeader = String(req.headers['authorization'] || '');
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  if (!match) {
+    sendJson(res, 401, { ok: false, error: 'Falta Bearer token de agente' });
+    return null;
+  }
+  const tokenHash = sha256Hex(match[1].trim());
+  const tokens = loadJsonArray(AGENT_TOKENS_FILE);
+  const found = tokens.find((t) => t && t.tokenHash === tokenHash && !t.revokedAt);
+  if (!found) {
+    sendJson(res, 403, { ok: false, error: 'Token de agente invalido o revocado' });
+    return null;
+  }
+  found.lastUsedAt = new Date().toISOString();
+  saveJsonArray(AGENT_TOKENS_FILE, tokens);
+  return found;
+}
+
 
 function canWritePath(targetPath) {
   try {
@@ -45,7 +87,7 @@ const PROJECTS_DIR = path.join(STORAGE_ROOT, 'projects');
 
 const GLX_BOOT_BIN = '/home/adam/Workspace-Soberano/glx-boot-engine/bin';
 const PROBE_AND_STAGE = path.join(GLX_BOOT_BIN, 'probe-and-stage.sh');
-const APPLY_OVERLAY = path.join(GLX_BOOT_BIN, 'apply-microware-overlay.sh');
+const APPLY_OVERLAY = path.join(GLX_BOOT_BIN, 'apply-distroworkshop-overlay.sh');
 const PACK_HYBRID_ISO = path.join(GLX_BOOT_BIN, 'pack-hybrid-iso.sh');
 const BUILDER_ENGINE = '/home/adam/omnibuild-os-main/scripts/builder-engine.sh';
 const PLYMASTER_BIN = '/home/adam/Workspace-Soberano/plymaster/bin/plymaster.sh';
@@ -119,7 +161,7 @@ function resolveDetectedBases(candidatePath) {
     '/home/adam/distro-base/Ylmf_OS_3.0',
     '/home/adam/Downloads/lubuntu-26.10-desktop-amd64.iso',
     '/home/adam/Downloads/Ylmf_OS_3.0.iso',
-    '/media/adam/MICROWARE1/glx-boot-out/microware-studio-hybrid.iso',
+    '/media/adam/MICROWARE1/glx-boot-out/distroworkshop-hybrid.iso',
     '/media/adam/MICROWARE_1TB1/isos-y-respaldos/astra-stable.iso',
     '/home/adam/Workspace-Soberano/glx-boot-engine/out/glx-boot-motor.iso',
   ].filter((p) => typeof p === 'string' && p.trim().length > 0);
@@ -364,8 +406,8 @@ async function handleIsoBuild(req, res) {
     }
 
     const srcIsDir = fs.existsSync(effectiveSrcIso) && fs.statSync(effectiveSrcIso).isDirectory();
-    const rawOutName = String(spec.outputName || `${spec.slug || 'microware-studio-hybrid'}.iso`);
-    const safeOutName = path.basename(rawOutName).replace(/[^a-zA-Z0-9._-]/g, '_') || 'microware-studio-hybrid.iso';
+    const rawOutName = String(spec.outputName || `${spec.slug || 'distroworkshop-hybrid'}.iso`);
+    const safeOutName = path.basename(rawOutName).replace(/[^a-zA-Z0-9._-]/g, '_') || 'distroworkshop-hybrid.iso';
     const outIso = path.join(OUTPUT_DIR, safeOutName);
     const buildStamp = Date.now();
     stageDir = path.join(TMP_WORK_DIR, `stage-${buildStamp}`);
@@ -397,16 +439,16 @@ async function handleIsoBuild(req, res) {
 
     fs.mkdirSync(stageDir, { recursive: true });
     fs.mkdirSync(workTree, { recursive: true });
-    fs.mkdirSync(path.join(stageDir, 'overlay', 'microware-assets'), { recursive: true });
+    fs.mkdirSync(path.join(stageDir, 'overlay', 'distroworkshop-assets'), { recursive: true });
 
     if (Array.isArray(spec.uploadedAssets) && spec.uploadedAssets.length > 0) {
       for (const asset of spec.uploadedAssets) {
         if (asset && typeof asset.path === 'string' && fs.existsSync(asset.path) && fs.statSync(asset.path).isFile()) {
-          fs.copyFileSync(asset.path, path.join(stageDir, 'overlay', 'microware-assets', path.basename(asset.path)));
+          fs.copyFileSync(asset.path, path.join(stageDir, 'overlay', 'distroworkshop-assets', path.basename(asset.path)));
         }
       }
     } else if (fs.existsSync(scopedUploadsDir)) {
-      fs.cpSync(scopedUploadsDir, path.join(stageDir, 'overlay', 'microware-assets'), { recursive: true, force: true });
+      fs.cpSync(scopedUploadsDir, path.join(stageDir, 'overlay', 'distroworkshop-assets'), { recursive: true, force: true });
     }
 
     const stageCmd = srcIsDir
@@ -521,8 +563,8 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && pathname === '/api/health') {
     return sendJson(res, 200, {
       ok: true,
-      studio: 'Microware Studio',
-      suite: 'GLX Microware & Decodium System',
+      studio: 'DistroWorkshop',
+      suite: 'DistroWorkshop Sovereign Suite',
       port: PORT,
       storageRoot: STORAGE_ROOT,
       outputDir: OUTPUT_DIR,
@@ -533,7 +575,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && pathname === '/api/capabilities') {
     return sendJson(res, 200, {
       ok: true,
-      studio: 'Microware Studio',
+      studio: 'DistroWorkshop',
       port: PORT,
       storageRoot: STORAGE_ROOT,
       outputDir: OUTPUT_DIR,
@@ -673,6 +715,118 @@ const server = http.createServer(async (req, res) => {
     return handleLaunchVm(req, res);
   }
 
+  
+  if (req.method === 'POST' && pathname === '/api/agent/tokens') {
+    try {
+      const payload = JSON.parse((await readBody(req)) || '{}');
+      const label = String(payload?.label || 'admb-agent').trim().slice(0, 64) || 'admb-agent';
+      const plainToken = 'dw_' + crypto.randomBytes(24).toString('hex');
+      const record = {
+        id: 'tok_' + crypto.randomBytes(6).toString('hex'),
+        label,
+        tokenHash: sha256Hex(plainToken),
+        createdAt: new Date().toISOString(),
+        lastUsedAt: null,
+        revokedAt: null,
+      };
+      const tokens = loadJsonArray(AGENT_TOKENS_FILE);
+      tokens.push(record);
+      saveJsonArray(AGENT_TOKENS_FILE, tokens);
+      return sendJson(res, 200, {
+        ok: true,
+        token: plainToken,
+        tokenMeta: { id: record.id, label: record.label, createdAt: record.createdAt },
+      });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: String(err?.message || err) });
+    }
+  }
+
+  if (req.method === 'GET' && pathname === '/api/agent/jobs') {
+    const jobs = loadJsonArray(AGENT_QUEUE_FILE);
+    return sendJson(res, 200, { ok: true, jobs });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/agent/jobs') {
+    try {
+      const payload = JSON.parse((await readBody(req)) || '{}');
+      const jobs = loadJsonArray(AGENT_QUEUE_FILE);
+      const job = {
+        id: 'job-' + Date.now() + '-' + crypto.randomBytes(3).toString('hex'),
+        mode: String(payload?.mode || 'self-hosted'),
+        distroName: String(payload?.distroName || 'DreamSuse OS'),
+        baseDistro: String(payload?.baseDistro || 'openSUSE'),
+        engine: String(payload?.engine || 'kiwi'),
+        recipe: payload?.recipe || null,
+        status: 'queued',
+        createdAt: new Date().toISOString(),
+        claimedAt: null,
+        completedAt: null,
+        claimedBy: null,
+        result: null,
+      };
+      jobs.unshift(job);
+      saveJsonArray(AGENT_QUEUE_FILE, jobs);
+      return sendJson(res, 200, { ok: true, job });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: String(err?.message || err) });
+    }
+  }
+
+  if (req.method === 'POST' && pathname === '/api/agent/jobs/claim') {
+    const tokenRec = requireAgentAuth(req, res);
+    if (!tokenRec) return;
+    try {
+      const payload = JSON.parse((await readBody(req)) || '{}');
+      const jobs = loadJsonArray(AGENT_QUEUE_FILE);
+      const nextJob = jobs.find((j) => j.status === 'queued');
+      if (!nextJob) {
+        return sendJson(res, 200, { ok: true, job: null });
+      }
+      nextJob.status = 'claimed';
+      nextJob.claimedAt = new Date().toISOString();
+      nextJob.claimedBy = String(payload?.hostname || tokenRec.label || 'agent');
+      saveJsonArray(AGENT_QUEUE_FILE, jobs);
+      return sendJson(res, 200, { ok: true, job: nextJob });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: String(err?.message || err) });
+    }
+  }
+
+  const completeMatch = pathname.match(/^\/api\/agent\/jobs\/([^/]+)\/complete$/);
+  if (req.method === 'POST' && completeMatch) {
+    const tokenRec = requireAgentAuth(req, res);
+    if (!tokenRec) return;
+    try {
+      const jobId = decodeURIComponent(completeMatch[1]);
+      const payload = JSON.parse((await readBody(req)) || '{}');
+      const jobs = loadJsonArray(AGENT_QUEUE_FILE);
+      const job = jobs.find((j) => j.id === jobId);
+      if (!job) {
+        return sendJson(res, 404, { ok: false, error: 'Trabajo no encontrado' });
+      }
+      const status = payload?.status === 'failed' ? 'failed' : 'completed';
+      job.status = status;
+      job.completedAt = new Date().toISOString();
+      job.result = {
+        status,
+        isoPath: String(payload?.isoPath || ''),
+        sha256: String(payload?.sha256 || ''),
+        logFile: String(payload?.logFile || ''),
+        reportedBy: tokenRec.label,
+      };
+      saveJsonArray(AGENT_QUEUE_FILE, jobs);
+
+      fs.mkdirSync(BUILDS_DIR, { recursive: true });
+      const buildRecordFile = path.join(BUILDS_DIR, job.id + '.json');
+      fs.writeFileSync(buildRecordFile, JSON.stringify(job, null, 2), 'utf8');
+
+      return sendJson(res, 200, { ok: true, job });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: String(err?.message || err) });
+    }
+  }
+
   if (req.method === 'GET' && !pathname.startsWith('/api/') && fs.existsSync(DIST_DIR)) {
     const cleanRel = pathname.replace(/^\/+/, '');
     const candidate = cleanRel ? path.join(DIST_DIR, cleanRel) : path.join(DIST_DIR, 'index.html');
@@ -691,5 +845,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, '127.0.0.1', () => {
-  console.log(`[Microware Studio] Escuchando en http://127.0.0.1:${PORT} -> ${STORAGE_ROOT}`);
+  console.log(`[DistroWorkshop] Escuchando en http://127.0.0.1:${PORT} -> ${STORAGE_ROOT}`);
 });

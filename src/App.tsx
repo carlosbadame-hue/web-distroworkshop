@@ -217,7 +217,7 @@ const PRESETS = [
 ];
 
 const API_BASE = 'http://127.0.0.1:3010';
-const THEME_STORAGE_KEY = 'microware_studio_theme';
+const THEME_STORAGE_KEY = 'distro_workshop_theme';
 
 function normalizeScope(raw: string): string {
   return (
@@ -248,7 +248,7 @@ export default function App() {
   const [label, setLabel] = useState('MICROWARE_STUDIO');
   const [outputName, setOutputName] = useState('');
   const [preset, setPreset] = useState('studio-desktop');
-  const [hostname, setHostname] = useState('microware-node');
+  const [hostname, setHostname] = useState('distroworkshop-node');
   const [username, setUsername] = useState('adam');
   const [customPackages, setCustomPackages] = useState('xorriso, squashfs-tools, nano, curl');
   const [grubTheme, setGrubTheme] = useState('GLX Amethyst Full');
@@ -405,6 +405,135 @@ export default function App() {
   };
 
   const [busy, setBusy] = useState(false);
+  const [buildChannel, setBuildChannel] = useState<'recipe' | 'github-actions' | 'self-hosted'>('self-hosted');
+  const [agentTokenPlain, setAgentTokenPlain] = useState<string>('');
+  const [agentQueueJobs, setAgentQueueJobs] = useState<Array<{ id: string; status: string; mode: string; distroName: string; result?: { isoPath?: string; sha256?: string } | null }>>([]);
+
+  const buildRecipePayload = () => ({
+    projectName: projectName || 'DreamSuse OS',
+    distro,
+    srcIso,
+    profile,
+    mode,
+    label,
+    outputName,
+    preset,
+    hostname,
+    username,
+    customPackages,
+    grubTheme,
+  });
+
+  const downloadTextFile = (filename: string, content: string, mime = 'text/plain;charset=utf-8') => {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExportRecipeFile = () => {
+    const recipe = buildRecipePayload();
+    const safeName = (recipe.projectName || 'distro-recipe').toLowerCase().replace(/[^a-z0-9._-]+/g, '-');
+    downloadTextFile(`${safeName}-recipe.json`, JSON.stringify(recipe, null, 2), 'application/json;charset=utf-8');
+    setLogs((prev) => `${prev}\n[Recipe] Exportada receta ${safeName}-recipe.json`);
+  };
+
+  const handleDownloadGithubWorkflow = () => {
+    const recipe = buildRecipePayload();
+    const yml = [
+      'name: Build Distro ISO',
+      'on:',
+      '  workflow_dispatch:',
+      'jobs:',
+      '  build-iso:',
+      '    runs-on: ubuntu-24.04',
+      '    steps:',
+      '      - uses: actions/checkout@v4',
+      '      - name: Recipe summary',
+      '        run: |',
+      `          echo "Project: ${recipe.projectName}"`,
+      `          echo "Base: ${recipe.distro} | Engine: ${recipe.profile}"`,
+      `          echo "Packages: ${recipe.customPackages}"`,
+    ].join('\n');
+    downloadTextFile('distro-workshop-build.yml', yml, 'text/yaml;charset=utf-8');
+    setLogs((prev) => `${prev}\n[GitHub Actions] Descargado workflow distro-workshop-build.yml`);
+  };
+
+  const handleGenerateAgentToken = async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/agent/tokens`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ label: `${hostname || 'admb'}-agent` }),
+      });
+      const data = await res.json();
+      if (!data?.ok || !data?.token) {
+        setLogs((prev) => `${prev}\n[Agent Token] Error: ${data?.error || 'no generado'}`);
+        return;
+      }
+      setAgentTokenPlain(data.token);
+      setLogs((prev) => `${prev}\n[Agent Token] Generado (hash SHA-256 guardado): ${data.token}`);
+    } catch (err) {
+      setLogs((prev) => `${prev}\n[Agent Token] Error de red: ${String((err as Error)?.message || err)}`);
+    }
+  };
+
+  const handleDownloadAgentScript = () => {
+    const tokenVal = agentTokenPlain || 'PEGA_AQUI_TU_TOKEN_DW';
+    const scriptContent = [
+      '#!/usr/bin/env bash',
+      'set -euo pipefail',
+      `API_URL="${API_BASE}"`,
+      `AGENT_TOKEN="${tokenVal}"`,
+      'OUT_DIR="/media/adam/MICROWARE_1TB1/microware-build/worksob-out"',
+      'mkdir -p "$OUT_DIR"',
+      'echo "Conectando agente a $API_URL..."',
+      'CLAIM="$(curl -sS -X POST "$API_URL/api/agent/jobs/claim" -H "Authorization: Bearer $AGENT_TOKEN" -H "Content-Type: application/json" -d "{\"hostname\":\"${hostname:-admb}\"}")"',
+      'echo "Respuesta claim: $CLAIM"',
+    ].join('\n');
+    downloadTextFile('distroworkshop-agent.sh', scriptContent, 'text/x-sh;charset=utf-8');
+    setLogs((prev) => `${prev}\n[Agent Script] Descargado distroworkshop-agent.sh`);
+  };
+
+  const handleEnqueueSelfHostedJob = async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/agent/jobs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'self-hosted',
+          distroName: projectName || 'DreamSuse OS',
+          baseDistro: distro,
+          engine: profile,
+          recipe: buildRecipePayload(),
+        }),
+      });
+      const data = await res.json();
+      if (data?.ok && data?.job) {
+        setAgentQueueJobs((prev) => [data.job, ...prev]);
+        setLogs((prev) => `${prev}\n[Queue] Trabajo encolado: ${data.job.id} (${data.job.status})`);
+      }
+    } catch (err) {
+      setLogs((prev) => `${prev}\n[Queue] Error al encolar: ${String((err as Error)?.message || err)}`);
+    }
+  };
+
+  const refreshQueueJobs = async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/agent/jobs`);
+      const data = await res.json();
+      if (data?.ok && Array.isArray(data.jobs)) {
+        setAgentQueueJobs(data.jobs);
+      }
+    } catch {
+      // ignora error transitorio de red
+    }
+  };
 
   useEffect(() => {
     try {
@@ -613,7 +742,7 @@ export default function App() {
           </div>
           <div>
             <h1 className={`text-xl font-bold bg-gradient-to-r ${pal.primaryBtn} bg-clip-text text-transparent`}>
-              Microware Studio
+              DistroWorkshop
             </h1>
             <p className="text-xs text-slate-400">{t.subtitle}</p>
           </div>
@@ -856,7 +985,7 @@ export default function App() {
                   className="w-full bg-slate-950 border border-indigo-500/30 rounded-lg px-3 py-2 text-sm"
                 >
                   <option value="GLX Amethyst Full">GLX Amethyst Full (Cyan / Indigo / Amethyst)</option>
-                  <option value="Microware Studio Minimal">Microware Studio Minimal</option>
+                  <option value="DistroWorkshop Minimal">DistroWorkshop Minimal</option>
                   <option value="Classic SUSE Studio Dark">Classic SUSE Studio Dark</option>
                 </select>
               </div>
@@ -1110,6 +1239,109 @@ export default function App() {
               <p className="text-xs text-slate-300 bg-indigo-950/50 border border-indigo-500/30 rounded-lg p-3">
                 {t.local_first_note}
               </p>
+
+              <div className="space-y-3 rounded-xl border border-cyan-500/30 bg-slate-950/70 p-4 text-xs">
+                <div className="font-semibold text-cyan-300">Build Channels (Receta / GitHub Actions / Mi Servidor)</div>
+                <div className="grid gap-2 sm:grid-cols-3">
+                  <button
+                    type="button"
+                    onClick={() => setBuildChannel('recipe')}
+                    className={`px-3 py-2 rounded-lg border text-left font-medium transition ${buildChannel === 'recipe' ? 'border-cyan-400 bg-cyan-950/60 text-cyan-200' : 'border-slate-700 bg-slate-900 text-slate-300'}`}
+                  >
+                    1. Exportar receta
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBuildChannel('github-actions')}
+                    className={`px-3 py-2 rounded-lg border text-left font-medium transition ${buildChannel === 'github-actions' ? 'border-cyan-400 bg-cyan-950/60 text-cyan-200' : 'border-slate-700 bg-slate-900 text-slate-300'}`}
+                  >
+                    2. GitHub Actions
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setBuildChannel('self-hosted'); void refreshQueueJobs(); }}
+                    className={`px-3 py-2 rounded-lg border text-left font-medium transition ${buildChannel === 'self-hosted' ? 'border-cyan-400 bg-cyan-950/60 text-cyan-200' : 'border-slate-700 bg-slate-900 text-slate-300'}`}
+                  >
+                    3. Mi servidor
+                  </button>
+                </div>
+
+                {buildChannel === 'recipe' && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={handleExportRecipeFile}
+                      className="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium"
+                    >
+                      Descargar receta (.json)
+                    </button>
+                    <span className="text-slate-400">Exporta configuracion, paquetes y perfil sin dependencia cloud.</span>
+                  </div>
+                )}
+
+                {buildChannel === 'github-actions' && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={handleDownloadGithubWorkflow}
+                      className="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium"
+                    >
+                      Descargar workflow (.yml)
+                    </button>
+                    <span className="text-slate-400">Colocalo en .github/workflows/ dentro de tu repositorio.</span>
+                  </div>
+                )}
+
+                {buildChannel === 'self-hosted' && (
+                  <div className="space-y-2.5 pt-1">
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={handleGenerateAgentToken}
+                        className="px-3.5 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-slate-950 font-semibold"
+                      >
+                        Generar token agente (SHA-256)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleDownloadAgentScript}
+                        className="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-cyan-500/40 text-cyan-200 font-medium"
+                      >
+                        Descargar script agente (.sh)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleEnqueueSelfHostedJob}
+                        className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold"
+                      >
+                        Encolar build en servidor
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void refreshQueueJobs()}
+                        className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300"
+                      >
+                        Actualizar cola
+                      </button>
+                    </div>
+                    {agentTokenPlain && (
+                      <div className="rounded bg-slate-900 border border-amber-500/40 p-2 font-mono text-[11px] text-amber-200 break-all">
+                        Token (copialo ahora, solo se guarda su hash SHA-256): {agentTokenPlain}
+                      </div>
+                    )}
+                    {agentQueueJobs.length > 0 && (
+                      <div className="space-y-1 max-h-36 overflow-y-auto rounded bg-slate-900/90 border border-slate-800 p-2 font-mono text-[11px]">
+                        {agentQueueJobs.map((j) => (
+                          <div key={j.id} className="flex justify-between gap-2 text-slate-300">
+                            <span>{j.id} · {j.distroName}</span>
+                            <span className="text-cyan-300">{j.status}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
 
               <label className="flex items-center gap-2.5 text-xs text-slate-300 cursor-pointer">
                 <input

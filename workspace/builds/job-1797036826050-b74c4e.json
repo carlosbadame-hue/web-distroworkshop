@@ -1,0 +1,20 @@
+{
+  "id": "job-1797036826050-b74c4e",
+  "mode": "self-hosted",
+  "distroName": "DreamSuse OS",
+  "baseDistro": "openSUSE",
+  "engine": "kiwi",
+  "recipe": null,
+  "status": "completed",
+  "createdAt": "2026-12-12T00:53:46.050Z",
+  "claimedAt": "2026-12-12T01:00:02.829Z",
+  "completedAt": "2026-12-12T01:00:19.437Z",
+  "claimedBy": "admb",
+  "result": {
+    "status": "completed",
+    "isoPath": "/media/adam/MICROWARE_1TB1/microware-build/worksob-out/dreamsuse-os-v0.1.0.iso",
+    "sha256": "4ff2a3c774e09cfa209e1637e195a45914e2c164cb9f3d02e7df5654279bbac7",
+    "logFile": "/media/adam/MICROWARE_1TB1/microware-build/worksob-out/job-1797036826050-b74c4e.log",
+    "reportedBy": "admb-agent"
+  }
+}
